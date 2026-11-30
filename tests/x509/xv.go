@@ -20,6 +20,9 @@ type xvCase struct {
 	what string
 	// peer builds the peer certificate the SDK is asked to validate.
 	peer func(env *suite.TestEnv) (*ca.X509SVIDMaterial, error)
+	// peerForRole, if set, is used instead of peer when the certificate
+	// depends on the TLS role the peer plays.
+	peerForRole func(env *suite.TestEnv, r role) (*ca.X509SVIDMaterial, error)
 }
 
 func mustURL(s string) *url.URL {
@@ -137,6 +140,35 @@ var xvCases = []xvCase{
 		what: "a leaf spiffe://other.example.org/xv-15 signed by the local trust domain's CA",
 		peer: fromSuiteCA("spiffe://other.example.org/xv-15"),
 	},
+	{
+		id: "XV-16", desc: "Rejects a peer leaf without a key usage extension", ref: "XS §4.3",
+		what: "a leaf with no key usage extension",
+		peer: fromSuiteCA(suite.TrustDomain+"/xv-16", ca.WithX509KeyUsage(0)),
+	},
+	{
+		id: "XV-17", desc: "Rejects a peer leaf whose key usage lacks digitalSignature", ref: "XS §4.3",
+		what: "a leaf whose key usage is keyAgreement only",
+		peer: fromSuiteCA(suite.TrustDomain+"/xv-17", ca.WithX509KeyUsage(stdx509.KeyUsageKeyAgreement)),
+	},
+	{
+		id: "XV-18", desc: "Rejects a peer leaf whose extended key usage has neither serverAuth nor clientAuth", ref: "XS §4.4",
+		what: "a leaf whose extended key usage is codeSigning only",
+		peer: fromSuiteCA(suite.TrustDomain+"/xv-18", ca.WithX509ExtKeyUsage(stdx509.ExtKeyUsageCodeSigning)),
+	},
+	{
+		id: "XV-19", desc: "Rejects a peer leaf whose extended key usage lacks serverAuth or clientAuth", ref: "XS §4.4",
+		what: "a leaf whose extended key usage has only the purpose of its TLS role",
+		// When EKU is present, X509-SVID §4.4 requires both purposes. Give the
+		// peer only the one that ordinary TLS checks for its role, so only a
+		// SPIFFE-aware check rejects it.
+		peerForRole: func(env *suite.TestEnv, r role) (*ca.X509SVIDMaterial, error) {
+			eku := stdx509.ExtKeyUsageClientAuth // the suite is the TLS client
+			if r.name == "client" {
+				eku = stdx509.ExtKeyUsageServerAuth // the suite is the TLS server
+			}
+			return env.IssueX509SVID(suite.TrustDomain+"/xv-19", ca.WithX509ExtKeyUsage(eku))
+		},
+	},
 }
 
 func init() {
@@ -155,7 +187,13 @@ func init() {
 }
 
 func (c xvCase) run(_ context.Context, env *suite.TestEnv, r role) error {
-	peer, err := c.peer(env)
+	var peer *ca.X509SVIDMaterial
+	var err error
+	if c.peerForRole != nil {
+		peer, err = c.peerForRole(env, r)
+	} else {
+		peer, err = c.peer(env)
+	}
 	if err != nil {
 		return suite.ExecErrorf("issue peer certificate: %w", err)
 	}

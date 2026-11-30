@@ -45,6 +45,8 @@ func init() {
 		claimsNegative("a token without aud", func(c map[string]any) { delete(c, "aud") }))
 	register("JV-8", "JS §3.2", "Rejects a token whose `aud` does not contain the validator's audience",
 		claimsNegative("a token whose aud is [\"other\"]", func(c map[string]any) { c["aud"] = []string{"other"} }))
+	register("JV-26", "JS §3.2", "Rejects a token whose `aud` is an empty array",
+		claimsNegative("a token whose aud is []", func(c map[string]any) { c["aud"] = []string{} }))
 	register("JV-9", "JS §3.2", "Accepts an `aud` array that contains the validator's audience among others",
 		claimsPositive(func(c map[string]any) { c["aud"] = []string{"other", suite.Audience} }))
 	register("JV-10", "JS §4 (RFC 7519 §4.1.3)", "Accepts `aud` as a single string",

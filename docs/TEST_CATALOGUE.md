@@ -152,6 +152,10 @@ These rules apply to every test and close the loopholes in the current suite.
 | XV-13 | Rejects a peer URI SAN that is not `spiffe://` | MUST | XS §5.2 | |
 | XV-14 | Rejects a peer SPIFFE ID without a path (`spiffe://td`) | MUST | XS §3.1, §5.2 | |
 | XV-15 | Rejects a peer whose trust domain has no bundle, even if its chain verifies against another trust domain's CA | MUST | WA §4.6, FD §7.3 | Leaf `spiffe://other.example.org/x` signed by the local CA. |
+| XV-16 | Rejects a peer leaf without a key usage extension | MUST | XS §4.3 | Key usage MUST be set on all SVIDs. |
+| XV-17 | Rejects a peer leaf whose key usage lacks `digitalSignature` | MUST | XS §4.3 | Key usage `keyAgreement` only. |
+| XV-18 | Rejects a peer leaf whose extended key usage has neither `serverAuth` nor `clientAuth` | MUST | XS §4.4 | EKU `codeSigning` only. |
+| XV-19 | Rejects a peer leaf whose extended key usage lacks `serverAuth` or `clientAuth` | MUST | XS §4.4 | When EKU is present both MUST be set. The peer gets only the purpose of its TLS role (`clientAuth` as client, `serverAuth` as server), so ordinary TLS checks pass and only a SPIFFE-aware check rejects it. |
 
 ### 5.3 Federation — `XF` (roles: server, client)
 
@@ -196,6 +200,7 @@ Unless stated otherwise, tokens are ES256 with `aud=["conformance"]`, a 5-minute
 | JV-23 | Rejects a token with an unknown `crit` header | MUST | JS §4 (RFC 7515 §4.1.11) | |
 | JV-24 | Rejects JWS JSON serialization | MUST | JS §1, §5.1 | |
 | JV-25 | Rejects a malformed compact token | MUST | JS §5.1 | Wrong part count, invalid base64url, invalid JSON. |
+| JV-26 | Rejects a token whose `aud` is an empty array | MUST | JS §3.2 | `aud` MUST contain one or more values; catches validators that treat `[]` as "no restriction". |
 
 ### 6.2 JWT bundles — `JB` (feature `jwt-validate`)
 
@@ -291,7 +296,10 @@ barrier pattern.
 ## 11. Not covered (yet)
 
 - **Hint-based SVID selection** (WA §5.2.1 duplicate hints, §8). Needs a contract
-  endpoint for selecting by hint.
+  endpoint for selecting by hint. A test that serves two SVIDs with the same
+  hint and checks that the first is presented cannot fail for the right
+  reason: without hint selection, the first SVID is presented as the default
+  identity anyway (WA-3).
 - **`FetchX509Bundles`-only validators.** The harness contract uses
   `FetchX509SVID`. The mock server serves `FetchX509Bundles` correctly, so SDKs that
   use it are not penalised.

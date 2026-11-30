@@ -15,6 +15,7 @@ type x509SVIDConfig struct {
 	notBefore    time.Time
 	isCA         bool
 	keyUsage     *x509.KeyUsage
+	extKeyUsage  *[]x509.ExtKeyUsage
 	extraURIs    []*url.URL
 	uriOverride  []*url.URL
 	emptySubject bool
@@ -49,8 +50,18 @@ func WithX509IsCA() X509SVIDOption {
 }
 
 // WithX509KeyUsage overrides the default key usage flags on the leaf cert.
+// A value of 0 omits the key usage extension entirely.
 func WithX509KeyUsage(ku x509.KeyUsage) X509SVIDOption {
 	return func(c *x509SVIDConfig) { c.keyUsage = &ku }
+}
+
+// WithX509ExtKeyUsage replaces the default extended key usages (serverAuth,
+// clientAuth). Called with no arguments, the certificate has no EKU extension.
+func WithX509ExtKeyUsage(eku ...x509.ExtKeyUsage) X509SVIDOption {
+	return func(c *x509SVIDConfig) {
+		copied := append([]x509.ExtKeyUsage{}, eku...)
+		c.extKeyUsage = &copied
+	}
 }
 
 // WithX509ExtraURIs appends additional URI SANs alongside the SPIFFE ID.

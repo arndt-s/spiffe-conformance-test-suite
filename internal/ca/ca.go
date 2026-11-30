@@ -240,6 +240,10 @@ func (c *CA) IssueX509SVID(spiffeID string, opts ...X509SVIDOption) (*X509SVIDMa
 	if cfg.keyUsage != nil {
 		keyUsage = *cfg.keyUsage
 	}
+	extKeyUsage := []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}
+	if cfg.extKeyUsage != nil {
+		extKeyUsage = *cfg.extKeyUsage
+	}
 
 	subject := pkix.Name{CommonName: spiffeID}
 	if cfg.emptySubject {
@@ -254,7 +258,7 @@ func (c *CA) IssueX509SVID(spiffeID string, opts ...X509SVIDOption) (*X509SVIDMa
 		NotBefore:    cfg.notBefore,
 		NotAfter:     cfg.notBefore.Add(cfg.ttl),
 		KeyUsage:     keyUsage,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		ExtKeyUsage:  extKeyUsage,
 		IsCA:         cfg.isCA,
 		// X509-SVID §4.1: leaves MUST carry basic constraints with cA=false.
 		BasicConstraintsValid: true,
