@@ -247,3 +247,51 @@ func TestX509OptionsEmptySubjectAndNoURI(t *testing.T) {
 		t.Fatalf("URIs = %v, want none", noURI.Cert.URIs)
 	}
 }
+
+func TestX509KeyUsageOptions(t *testing.T) {
+	c, err := New(td)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasExt := func(cert *x509.Certificate, oid string) bool {
+		for _, e := range cert.Extensions {
+			if e.Id.String() == oid {
+				return true
+			}
+		}
+		return false
+	}
+	const kuOID, ekuOID = "2.5.29.15", "2.5.29.37"
+
+	noKU, err := c.IssueX509SVID(td+"/w", WithX509KeyUsage(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasExt(noKU.Cert, kuOID) {
+		t.Error("WithX509KeyUsage(0) still emitted a key usage extension")
+	}
+
+	codeSigning, err := c.IssueX509SVID(td+"/w", WithX509ExtKeyUsage(x509.ExtKeyUsageCodeSigning))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(codeSigning.Cert.ExtKeyUsage) != 1 || codeSigning.Cert.ExtKeyUsage[0] != x509.ExtKeyUsageCodeSigning {
+		t.Errorf("EKU = %v, want [codeSigning]", codeSigning.Cert.ExtKeyUsage)
+	}
+
+	noEKU, err := c.IssueX509SVID(td+"/w", WithX509ExtKeyUsage())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasExt(noEKU.Cert, ekuOID) {
+		t.Error("WithX509ExtKeyUsage() still emitted an EKU extension")
+	}
+
+	def, err := c.IssueX509SVID(td + "/w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasExt(def.Cert, kuOID) || len(def.Cert.ExtKeyUsage) != 2 {
+		t.Errorf("default leaf: KU present=%v EKU=%v", hasExt(def.Cert, kuOID), def.Cert.ExtKeyUsage)
+	}
+}
