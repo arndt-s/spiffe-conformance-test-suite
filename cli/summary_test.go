@@ -42,15 +42,16 @@ func TestWriteSummary(t *testing.T) {
 	out := buf.String()
 
 	for _, want := range []string{
-		"|  | go-spiffe@v2.6.0 | go-spiffe@v2.10.0 |",
-		"| Claim: jwt-validate | non-conformant | conformant |",
-		"| JB-6 (MUST) | FAIL | PASS |",
+		"| go-spiffe | v2.6.0 | 1 | 1 | 0 | 0 | not-run | not-run | non-conformant | not-run |",
+		"| go-spiffe | v2.10.0 | 2 | 0 | 0 | 0 | not-run | not-run | conformant | not-run |",
+		"| Test | Level | v2.6.0 | v2.10.0 |",
+		"| JB-6 | MUST | FAIL | PASS |",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("summary lacks %q:\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "| JV-1 ") {
-		t.Errorf("summary lists JV-1, which passed everywhere:\n%s", out)
+		t.Errorf("summary lists JV-1, whose result is the same in every version:\n%s", out)
 	}
 }

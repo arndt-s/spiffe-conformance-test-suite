@@ -18,7 +18,8 @@ func newSummaryCmd() *cobra.Command {
 		Short: "Compare results files of several SDKs or SDK versions",
 		Long: `Compare the results files (--results-file) of several runs, e.g. one per
 SDK version, and print a Markdown summary: totals and conformance claims per
-run, and every test case that did not pass in all of them.
+run and, for each SDK run at several versions, the test cases whose result
+differs between those versions.
 
 Runs are labelled name@version from the report's SDK details and ordered by
 that label, with version numbers compared numerically.`,
@@ -62,92 +63,134 @@ func loadRuns(files []string) ([]run, error) {
 }
 
 func writeSummary(w io.Writer, runs []run) {
-	header := func(first string) {
-		fmt.Fprintf(w, "| %s |", first)
-		for _, r := range runs {
-			fmt.Fprintf(w, " %s |", mdEscape(r.label))
+	fmt.Fprintln(w, "### SPIFFE conformance by SDK version")
+	fmt.Fprintln(w)
+	fmt.Fprint(w, "| SDK | Version | Passed | Failed | Skipped | Errors |")
+	for _, f := range result.Features {
+		fmt.Fprintf(w, " %s |", f)
+	}
+	fmt.Fprint(w, "\n|---|---|---|---|---|---|")
+	for range result.Features {
+		fmt.Fprint(w, "---|")
+	}
+	fmt.Fprintln(w)
+	for _, r := range runs {
+		name, version := r.label, ""
+		if r.report.SDK != nil && r.report.SDK.Name != "" {
+			name, version = r.report.SDK.Name, r.report.SDK.Version
 		}
-		fmt.Fprint(w, "\n|---|")
-		for range runs {
+		fmt.Fprintf(w, "| %s | %s | %d | %d | %d | %d |", mdEscape(name), mdEscape(version),
+			r.report.Passed, r.report.Failed, r.report.Skipped, r.report.Errors)
+		for _, f := range result.Features {
+			fmt.Fprintf(w, " %s |", claimStatus(r.report, f))
+		}
+		fmt.Fprintln(w)
+	}
+
+	// Per SDK, the test cases whose result differs between its versions.
+	for _, group := range groupBySDK(runs) {
+		if len(group) < 2 {
+			continue
+		}
+		fmt.Fprintf(w, "\n#### %s: results that differ between versions\n\n", mdEscape(sdkName(group[0])))
+		names, byRun := indexResults(group)
+		var changed []string
+		for _, n := range names {
+			first, ok0 := byRun[0][n]
+			for i := 1; i < len(group); i++ {
+				if res, ok := byRun[i][n]; ok != ok0 || res.Status != first.Status {
+					changed = append(changed, n)
+					break
+				}
+			}
+		}
+		if len(changed) == 0 {
+			fmt.Fprintln(w, "Every test case has the same result in every version.")
+			continue
+		}
+		fmt.Fprint(w, "| Test | Level |")
+		for _, r := range group {
+			fmt.Fprintf(w, " %s |", mdEscape(sdkVersion(r)))
+		}
+		fmt.Fprint(w, "\n|---|---|")
+		for range group {
 			fmt.Fprint(w, "---|")
 		}
 		fmt.Fprintln(w)
-	}
-	row := func(first string, cell func(i int, r run) string) {
-		fmt.Fprintf(w, "| %s |", first)
-		for i, r := range runs {
-			fmt.Fprintf(w, " %s |", cell(i, r))
-		}
-		fmt.Fprintln(w)
-	}
-
-	fmt.Fprintln(w, "### SPIFFE conformance by SDK version")
-	fmt.Fprintln(w)
-	header("")
-	row("Passed", func(_ int, r run) string { return fmt.Sprint(r.report.Passed) })
-	row("Failed", func(_ int, r run) string { return fmt.Sprint(r.report.Failed) })
-	row("Skipped", func(_ int, r run) string { return fmt.Sprint(r.report.Skipped) })
-	row("Errors", func(_ int, r run) string { return fmt.Sprint(r.report.Errors) })
-	for _, f := range result.Features {
-		row("Claim: "+string(f), func(_ int, r run) string {
-			for _, c := range r.report.Claims {
-				if c.Feature == f {
-					return string(c.Status)
+		for _, n := range changed {
+			level := ""
+			for i := range group {
+				if res, ok := byRun[i][n]; ok {
+					level = string(res.Level)
+					break
 				}
 			}
-			return "not-run"
-		})
+			fmt.Fprintf(w, "| %s | %s |", mdEscape(n), level)
+			for i := range group {
+				cell := "–"
+				if res, ok := byRun[i][n]; ok {
+					cell = string(res.Status)
+				}
+				fmt.Fprintf(w, " %s |", cell)
+			}
+			fmt.Fprintln(w)
+		}
 	}
+}
 
-	// Test cases that did not pass everywhere, in catalogue order of first
-	// appearance.
+func claimStatus(r result.Report, f result.Feature) result.ClaimStatus {
+	for _, c := range r.Claims {
+		if c.Feature == f {
+			return c.Status
+		}
+	}
+	return result.ClaimNotRun
+}
+
+func sdkName(r run) string {
+	if r.report.SDK != nil && r.report.SDK.Name != "" {
+		return r.report.SDK.Name
+	}
+	return r.label
+}
+
+func sdkVersion(r run) string {
+	if r.report.SDK != nil && r.report.SDK.Version != "" {
+		return r.report.SDK.Version
+	}
+	return r.label
+}
+
+// groupBySDK splits runs (already sorted by label) into runs of the same SDK.
+func groupBySDK(runs []run) [][]run {
+	var groups [][]run
+	for _, r := range runs {
+		if n := len(groups); n > 0 && sdkName(groups[n-1][0]) == sdkName(r) {
+			groups[n-1] = append(groups[n-1], r)
+			continue
+		}
+		groups = append(groups, []run{r})
+	}
+	return groups
+}
+
+// indexResults returns the test case names in order of first appearance and,
+// per run, its results by name.
+func indexResults(runs []run) ([]string, []map[string]result.Result) {
 	var names []string
 	seen := map[string]bool{}
-	status := make([]map[string]result.Result, len(runs))
+	byRun := make([]map[string]result.Result, len(runs))
 	for i, r := range runs {
-		status[i] = map[string]result.Result{}
+		byRun[i] = map[string]result.Result{}
 		for _, res := range r.report.Results {
-			status[i][res.Name] = res
+			byRun[i][res.Name] = res
 			if !seen[res.Name] {
 				seen[res.Name] = true
 				names = append(names, res.Name)
 			}
 		}
 	}
-	var differing []string
-	for _, n := range names {
-		for i := range runs {
-			if res, ok := status[i][n]; !ok || res.Status != result.StatusPass {
-				differing = append(differing, n)
-				break
-			}
-		}
-	}
-
-	fmt.Fprintln(w)
-	if len(differing) == 0 {
-		fmt.Fprintln(w, "Every test case passed in every run.")
-		return
-	}
-	fmt.Fprintln(w, "#### Test cases that did not pass in every run")
-	fmt.Fprintln(w)
-	header("Test")
-	for _, n := range differing {
-		level := ""
-		for i := range runs {
-			if res, ok := status[i][n]; ok {
-				level = string(res.Level)
-				break
-			}
-		}
-		row(fmt.Sprintf("%s (%s)", mdEscape(n), level), func(i int, _ run) string {
-			res, ok := status[i][n]
-			if !ok {
-				return "–"
-			}
-			return string(res.Status)
-		})
-	}
+	return names, byRun
 }
 
 func mdEscape(s string) string { return strings.ReplaceAll(s, "|", `\|`) }

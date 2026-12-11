@@ -81,7 +81,7 @@ spiffe-rustls release supports exactly one spiffe minor version.
 The report records which SDK and version it is about (`sdk` in the JSON),
 taken from the harness's `GET /v1/info` or from `--sdk-name`/`--sdk-version`.
 `suite summary` compares any number of results files side by side, ordered by
-SDK and version, and lists every test case that did not pass in all of them:
+SDK and version, and, per SDK, lists the test cases whose result differs between its versions:
 
 ```bash
 go run ./cmd/suite summary go-spiffe-*.json
