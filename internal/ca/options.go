@@ -19,18 +19,27 @@ type x509SVIDConfig struct {
 	extraURIs    []*url.URL
 	uriOverride  []*url.URL
 	emptySubject bool
+	keyType      KeyType
 }
 
 func defaultX509Config() x509SVIDConfig {
 	return x509SVIDConfig{
 		ttl:       time.Hour,
 		notBefore: time.Now(),
+		keyType:   ECDSAP256,
 	}
 }
 
 // WithX509TTL sets the certificate lifetime.
 func WithX509TTL(d time.Duration) X509SVIDOption {
 	return func(c *x509SVIDConfig) { c.ttl = d }
+}
+
+// WithX509KeyType sets the type of the leaf's key (default ECDSA P-256). The
+// default key usage follows the key: digitalSignature, plus keyAgreement for
+// EC keys only.
+func WithX509KeyType(kt KeyType) X509SVIDOption {
+	return func(c *x509SVIDConfig) { c.keyType = kt }
 }
 
 // WithX509DNSNames adds DNS SANs to the issued certificate.

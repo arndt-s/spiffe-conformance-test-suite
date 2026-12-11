@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
@@ -32,7 +33,7 @@ const JWTUse = "jwt-svid"
 type CA struct {
 	trustDomain string // SPIFFE ID of the trust domain, e.g. "spiffe://example.org"
 	cert        *x509.Certificate
-	key         *ecdsa.PrivateKey
+	key         crypto.Signer
 	root        *x509.Certificate
 	// intermediates is the DER chain from this CA up to, but excluding, the
 	// root. Empty for a root CA.
@@ -54,7 +55,7 @@ type JWTKey struct {
 type X509SVIDMaterial struct {
 	SPIFFEID string
 	Cert     *x509.Certificate
-	Key      *ecdsa.PrivateKey
+	Key      crypto.Signer
 	// CACert is the root of the issuing hierarchy, i.e. what belongs in the bundle.
 	CACert    *x509.Certificate
 	CertDER   []byte
@@ -104,14 +105,20 @@ type JWTSVIDMaterial struct {
 }
 
 // New creates a new root CA for the given trust domain (e.g. "spiffe://example.org")
-// with a single ES256 JWT signing key.
+// with a P-256 key and a single ES256 JWT signing key.
 func New(trustDomain string) (*CA, error) {
+	return NewWithKeyType(trustDomain, ECDSAP256)
+}
+
+// NewWithKeyType creates a new root CA for the given trust domain whose
+// certificate key is of type kt. Its JWT signing key is ES256 regardless.
+func NewWithKeyType(trustDomain string, kt KeyType) (*CA, error) {
 	tdURI, err := url.Parse(trustDomain)
 	if err != nil {
 		return nil, fmt.Errorf("invalid trust domain %q: %w", trustDomain, err)
 	}
 
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	caKey, err := kt.GenerateKey()
 	if err != nil {
 		return nil, fmt.Errorf("generate CA key: %w", err)
 	}
@@ -132,7 +139,7 @@ func New(trustDomain string) (*CA, error) {
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 	}
 
-	caDER, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &caKey.PublicKey, caKey)
+	caDER, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, caKey.Public(), caKey)
 	if err != nil {
 		return nil, fmt.Errorf("create CA cert: %w", err)
 	}
@@ -219,7 +226,7 @@ func (c *CA) IssueX509SVID(spiffeID string, opts ...X509SVIDOption) (*X509SVIDMa
 		return nil, fmt.Errorf("invalid SPIFFE ID %q: %w", spiffeID, err)
 	}
 
-	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	leafKey, err := cfg.keyType.GenerateKey()
 	if err != nil {
 		return nil, fmt.Errorf("generate leaf key: %w", err)
 	}
@@ -236,7 +243,7 @@ func (c *CA) IssueX509SVID(spiffeID string, opts ...X509SVIDOption) (*X509SVIDMa
 		uris = append(uris, cfg.extraURIs...)
 	}
 
-	keyUsage := x509.KeyUsageDigitalSignature | x509.KeyUsageKeyAgreement
+	keyUsage := defaultLeafKeyUsage(leafKey)
 	if cfg.keyUsage != nil {
 		keyUsage = *cfg.keyUsage
 	}
@@ -264,7 +271,7 @@ func (c *CA) IssueX509SVID(spiffeID string, opts ...X509SVIDOption) (*X509SVIDMa
 		BasicConstraintsValid: true,
 	}
 
-	certDER, err := x509.CreateCertificate(rand.Reader, tmpl, c.cert, &leafKey.PublicKey, c.key)
+	certDER, err := x509.CreateCertificate(rand.Reader, tmpl, c.cert, leafKey.Public(), c.key)
 	if err != nil {
 		return nil, fmt.Errorf("create leaf cert: %w", err)
 	}
@@ -285,7 +292,7 @@ func (c *CA) IssueX509SVID(spiffeID string, opts ...X509SVIDOption) (*X509SVIDMa
 }
 
 // AddJWTKey generates a new JWT signing key for the given JWS algorithm
-// (RS256/384/512, PS256/384/512, ES256/384/512 or EdDSA) with a random key ID,
+// (RS256/384/512, PS256/384/512, ES256/384/512, EdDSA or ML-DSA-44/65/87) with a random key ID,
 // and adds it to the CA's JWT bundle.
 func (c *CA) AddJWTKey(alg string) (*JWTKey, error) {
 	signer, err := generateJWTSigner(alg)
@@ -297,6 +304,22 @@ func (c *CA) AddJWTKey(alg string) (*JWTKey, error) {
 		return nil, err
 	}
 	k := &JWTKey{ID: kid, Alg: alg, Signer: signer, Use: JWTUse}
+	c.jwtKeys = append(c.jwtKeys, k)
+	return k, nil
+}
+
+// AddJWTKeyOfType generates a JWT signing key of type kt, signing with
+// kt.JWTAlg, and adds it to the CA's JWT bundle.
+func (c *CA) AddJWTKeyOfType(kt KeyType) (*JWTKey, error) {
+	signer, err := kt.GenerateKey()
+	if err != nil {
+		return nil, err
+	}
+	kid, err := randomKeyID()
+	if err != nil {
+		return nil, err
+	}
+	k := &JWTKey{ID: kid, Alg: kt.JWTAlg, Signer: signer, Use: JWTUse}
 	c.jwtKeys = append(c.jwtKeys, k)
 	return k, nil
 }
@@ -373,7 +396,13 @@ func BuildJWKS(keys []*JWTKey, extra ...json.RawMessage) ([]byte, error) {
 		Keys []json.RawMessage `json:"keys"`
 	}{Keys: []json.RawMessage{}}
 	for _, k := range keys {
-		b, err := json.Marshal(jose.JSONWebKey{Key: k.Signer.Public(), KeyID: k.ID})
+		var b []byte
+		var err error
+		if pub, ok := k.Signer.Public().(*mldsa.PublicKey); ok {
+			b, err = akpJWK(pub, k.Alg, k.ID)
+		} else {
+			b, err = json.Marshal(jose.JSONWebKey{Key: k.Signer.Public(), KeyID: k.ID})
+		}
 		if err != nil {
 			return nil, fmt.Errorf("marshal JWK %s: %w", k.ID, err)
 		}
@@ -453,6 +482,12 @@ func generateJWTSigner(alg string) (crypto.Signer, error) {
 	case "EdDSA":
 		_, k, err := ed25519.GenerateKey(rand.Reader)
 		return k, err
+	case "ML-DSA-44":
+		return MLDSA44.GenerateKey()
+	case "ML-DSA-65":
+		return MLDSA65.GenerateKey()
+	case "ML-DSA-87":
+		return MLDSA87.GenerateKey()
 	default:
 		return nil, fmt.Errorf("unsupported JWT algorithm %q", alg)
 	}
