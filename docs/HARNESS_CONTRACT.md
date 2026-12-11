@@ -188,7 +188,7 @@ Return `422 rejected` if the SDK refuses the server certificate.
 
 Report metadata only; it never affects results.
 ```json
-{ "sdk": "go-spiffe", "sdk_version": "v2.6.0", "language": "go" }
+{ "sdk": "go-spiffe", "sdk_version": "v2.10.0", "language": "go" }
 ```
 
 ## 5. Feature groups
