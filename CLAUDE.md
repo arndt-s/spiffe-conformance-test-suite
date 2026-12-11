@@ -49,7 +49,7 @@ Test results (PASS/FAIL/SKIP) never fail a run; only ERROR (test could not be ex
 
 ### Test Cases
 
-Every test case implements an entry of `docs/TEST_CATALOGUE.md` and is registered with `suite.Register(suite.TestCase{ID, Description, Level, Feature, Ref, Options, Run})`. Packages: `tests/workload` (EP, WA, HX), `tests/x509` (XS, XV, XF, ID-1/x509-*), `tests/jwt` (JV, ID), `tests/jwtbundle` (JB, JF).
+Every test case implements an entry of `docs/TEST_CATALOGUE.md` and is registered with `suite.Register(suite.TestCase{ID, Description, Level, Feature, Ref, Options, Run})`. Packages: `tests/workload` (EP, WA, HX), `tests/x509` (XS, XV, XF, XK, ID-1/x509-*), `tests/jwt` (JV, ID), `tests/jwtbundle` (JB, JF, JK). Key-type matrices (XK, JK) iterate `ca.KeyTypes()`.
 
 Rules for tests: a positive control before every negative assertion; barrier updates (`PushX509AndWait`, `WaitForSVID`, `WaitForJWTAccepted`) instead of sleeps; `suite.ExecErrorf` for suite-side failures, plain errors for SDK misbehaviour.
 

@@ -24,7 +24,7 @@ func init() {
 	register("JV-1", "JS §4, WA §6.3",
 		"Accepts a valid token and returns `sub` as the SPIFFE ID (positive control)", runJV1)
 
-	for _, alg := range []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"} {
+	for _, alg := range []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"} {
 		register("JV-2/"+alg, "JS §2.1", "Accepts every supported `alg`", jv2(alg))
 	}
 

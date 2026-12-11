@@ -16,6 +16,9 @@ Each test case runs in complete isolation with its own subprocess, UDS socket, a
 
 ## Running the suite
 
+The suite needs Go 1.27 or later (it uses `crypto/mldsa` and ML-DSA support in
+`crypto/x509` and `crypto/tls`).
+
 ```bash
 go run ./cmd/suite run --cmd <harness binary> [--args a,b,c] [--tests XV,JV-2] [--parallel 4] [--output json] [--results-file results.json]
 ```
@@ -72,9 +75,11 @@ reference:
 | `XS` | The X.509-SVID the SDK presents: chains, rotation, bundle updates |
 | `XV` | Peer X.509-SVID validation, as TLS server and as TLS client |
 | `XF` | X.509 federation |
+| `XK` | X.509-SVID key types: ML-DSA-44/65/87, ECDSA P-256/384/521, RSA 2048/3072/4096 in bundles, peers and the SDK's own SVID |
 | `JV` | JWT-SVID validation |
 | `JB` | JWT bundles: rotation, key selection, JWK handling |
 | `JF` | Fetching JWT-SVIDs |
+| `JK` | JWT-SVID key types: the same nine key types in JWT bundles, validation and fetching |
 | `ID` | SPIFFE ID parsing |
 | `HX` | Optional hardening (not required by any spec) |
 

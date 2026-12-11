@@ -121,7 +121,7 @@ These rules apply to every test and close the loopholes in the current suite.
 | WA-3 | Uses the first SVID in the response as the default identity | MUST | WA §8 | Push [A, B] → A is presented; push [B, A] → B is presented. |
 | WA-4 | Stops using SVIDs after the stream returns `PermissionDenied` | SHOULD | WA §5.2.1 | After A is served, the stream ends with `PermissionDenied`; expect the X.509 port to stop presenting A within 5 s. |
 
-## 5. X.509-SVID — `XS`, `XV`, `XF`
+## 5. X.509-SVID — `XS`, `XV`, `XF`, `XK`
 
 ### 5.1 SVID source — `XS` (feature `x509-server`)
 
@@ -165,7 +165,34 @@ These rules apply to every test and close the loopholes in the current suite.
 | XF-2 | Rejects a peer claiming trust domain B whose chain only verifies against trust domain A's bundle (no bundle merging) | MUST | WA §4.6, FD §4.2, §7.3 | Both bundles present. |
 | XF-3 | Stops trusting a federated trust domain when a later response omits it | MUST | WA §4.4 | Push without `federated_bundles` (barrier), then peer from `fed.test` is rejected. |
 
-## 6. JWT-SVID — `JV`, `JB`, `JF`
+### 5.4 Key types — `XK` (roles: server, client)
+
+Each case runs once per key type, so that results for post-quantum keys can be
+compared with classical ones. Sub-results are named `XK-<n>/<key type>[/<role>]`:
+
+| Key type | Key | JWT `alg` (§6.4) |
+| --- | --- | --- |
+| `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521` | ECDSA on P-256, P-384, P-521 | ES256, ES384, ES512 |
+| `rsa-2048`, `rsa-3072`, `rsa-4096` | RSA with a 2048, 3072, 4096-bit modulus | RS256 |
+| `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` | ML-DSA (FIPS 204, RFC 9881 in X.509) | ML-DSA-44, ML-DSA-65, ML-DSA-87 |
+
+Leaves with a non-EC key carry key usage `digitalSignature` only
+(`keyAgreement` is forbidden for ML-DSA by RFC 9881 and meaningless for RSA).
+ML-DSA in TLS needs TLS 1.3 (`mldsa44`/`mldsa65`/`mldsa87` signature schemes).
+
+X509-SVID names no signature algorithm, so no specification requires an SDK to
+support any of these key types: all `XK` cases are OPT and never affect a
+conformance claim. The ECDSA P-256 variants are the baseline the suite uses
+everywhere else.
+
+| ID | Requirement | Level | Ref | Method |
+| --- | --- | --- | --- | --- |
+| XK-1 | Keeps using the X.509 bundle when it contains a CA certificate of this key type | OPT | WA §5.1 (`bundle`) | Bundle = CA(key type)‖suite CA (barrier); a peer from the suite CA is still accepted (server role only). |
+| XK-2 | Accepts a peer SVID whose leaf key is of this key type | OPT | XS §5.1 | Leaf key of the key type, issued by the suite's P-256 CA: the TLS handshake signature uses the key type. |
+| XK-3 | Accepts a peer SVID issued by a CA whose key is of this key type | OPT | XS §5.1 | Bundle = CA(key type)‖suite CA (barrier); P-256 leaf issued by CA(key type): the certificate signature uses the key type. |
+| XK-4 | Uses its own X.509-SVID when its key is of this key type | OPT | WA §5.2.1 | Serve an SVID with a leaf key of the key type. Server role: the SDK presents it on the X.509 port. Client role: the SDK authenticates with it on `/v1/x509/dial`. |
+
+## 6. JWT-SVID — `JV`, `JB`, `JF`, `JK`
 
 Unless stated otherwise, tokens are ES256 with `aud=["conformance"]`, a 5-minute
 `exp`, and a `kid` present in the bundle. Validation runs with audience
@@ -176,7 +203,7 @@ Unless stated otherwise, tokens are ES256 with `aud=["conformance"]`, a 5-minute
 | ID | Requirement | Level | Ref | Method |
 | --- | --- | --- | --- | --- |
 | JV-1 | Accepts a valid token and returns `sub` as the SPIFFE ID (positive control) | MUST | JS §4, WA §6.3 | |
-| JV-2 | Accepts every supported `alg` | MUST | JS §2.1 | One sub-result each for RS256/384/512, ES256/384/512, PS256/384/512; the bundle carries matching keys. |
+| JV-2 | Accepts every supported `alg` | MUST | JS §2.1 | One sub-result each for RS256/384/512, ES256/384/512, PS256/384/512, ML-DSA-44/65/87; the bundle carries matching keys (ML-DSA as `kty: AKP` JWKs, RFC 9964). |
 | JV-3 | Rejects `alg: none` | MUST | JS §2.1 | |
 | JV-4 | Rejects HS256/HS384/HS512 | MUST | JS §2.1 | Including HMAC keyed with the bundle key's PEM-encoded public key (algorithm confusion). |
 | JV-5 | Rejects asymmetric algorithms outside the list, even if the key is in the bundle | MUST | JS §2.1 | EdDSA with an Ed25519 key that *is* in the bundle. |
@@ -224,6 +251,19 @@ Unless stated otherwise, tokens are ES256 with `aud=["conformance"]`, a 5-minute
 | JF-2 | Passes several audiences through unchanged | MUST | WA §6.2.1 | |
 | JF-3 | Passes `spiffe_id` through when one is requested | OPT | WA §6.2.1 | |
 | JF-4 | Reports `PermissionDenied` as an error instead of returning a stale token | OPT | WA §6.2.1 | |
+
+### 6.4 Key types — `JK`
+
+Each case runs once per key type of §5.4 (`JK-<n>/<key type>`). Every key type
+signs with an `alg` that JWT-SVID §2.1 allows, so these cases are MUST. ML-DSA
+keys are published as `kty: AKP` JWKs with `alg` and `pub` (RFC 9964 §3,
+TB §4.2.3) and sign with an empty context string (RFC 9964 §5).
+
+| ID | Requirement | Level | Ref | Method |
+| --- | --- | --- | --- | --- |
+| JK-1 | Keeps using the JWT bundle when it contains a key of this key type | MUST | TB §4.1.3, §4.2.1 | Bundle = [initial key, key of the key type, new ES256 key]; a token signed by the new ES256 key is accepted. An SDK that cannot use the key type must ignore that JWK, not the bundle. Feature `jwt-validate`. |
+| JK-2 | Accepts a token signed by a bundle key of this key type | MUST | JS §2.1 | The SDK returns the token's `sub`. Feature `jwt-validate`. |
+| JK-3 | Returns a JWT-SVID signed by a key of this key type from `FetchJWTSVID` | MUST | WA §6.2.1, JS §2.1 | The key is also in the bundle; the SDK returns the served token unchanged. Feature `jwt-fetch`. |
 
 ## 7. SPIFFE ID parsing — `ID` (feature `jwt-validate`, sampled in `x509-server`)
 
