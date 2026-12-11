@@ -15,6 +15,8 @@ go build ./...          # build all packages
 go test ./...           # run all tests
 go test ./...           # unit tests of the suite itself
 go run ./cmd/suite run --cmd <harness> --tests XV-8   # run catalogue tests against a harness
+eval "$(sdks/<name>/build.sh [version])"              # build a harness at its pinned or another SDK version
+go run ./cmd/suite summary a.json b.json              # compare results files across SDKs/versions
 go vet ./...            # static analysis
 ```
 
@@ -43,7 +45,7 @@ Each test case gets a fresh subprocess and UDS socket. No state is shared betwee
 
 ### SDK Harness Contract
 
-Defined in `docs/HARNESS_CONTRACT.md` (v1). Harnesses live in `sdks/<name>/`; `sdks/go-spiffe` is the reference. Test cases and their spec references are defined in `docs/TEST_CATALOGUE.md`.
+Defined in `docs/HARNESS_CONTRACT.md` (v1). Harnesses live in `sdks/<name>/`; `sdks/go-spiffe` is the reference (its own Go module). Each has a `build.sh [version]` that builds it at its pinned or another SDK version and prints `cmd=`/`args=`/`ready_timeout=`; CI's matrix in `.github/workflows/conformance-examples.yml` runs each SDK at several versions and the `summary` job compares them. Test cases and their spec references are defined in `docs/TEST_CATALOGUE.md`.
 
 Test results (PASS/FAIL/SKIP) never fail a run; only ERROR (test could not be executed) does. Tests return `suite.ExecErrorf` for setup problems and `suite.Skipf` when the harness lacks a capability.
 
@@ -56,7 +58,8 @@ Rules for tests: a positive control before every negative assertion; barrier upd
 ### CLI
 
 ```
-suite run --cmd <binary> --args <arg1,arg2,...> [--tests IDs/groups] [--parallel N] [--output json] [--results-file f]
+suite run --cmd <binary> --args <arg1,arg2,...> [--tests IDs/groups] [--parallel N] [--output json] [--results-file f] [--sdk-name n] [--sdk-version v]
+suite summary <results.json>...
 ```
 
 The report includes per-level counts and a conformance claim per feature (from its MUST tests).

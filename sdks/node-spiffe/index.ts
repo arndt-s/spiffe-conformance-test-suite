@@ -16,6 +16,8 @@ import http from 'node:http'
 import net from 'node:net'
 import tls from 'node:tls'
 import {createRequire} from 'node:module'
+import {existsSync, readFileSync} from 'node:fs'
+import path from 'node:path'
 import {createClient, parseCertificateBundle, Struct, type X509SVIDResponse} from 'spiffe'
 
 const log = (...args: unknown[]) => console.error('[node-spiffe]', ...args)
@@ -162,8 +164,16 @@ async function handleFetch(req: http.IncomingMessage, res: http.ServerResponse) 
 
 function sdkVersion(): string {
   try {
+    // spiffe's "exports" hides its package.json, so read it from the package
+    // directory: resolve the entry point and walk up to the package root.
     const require = createRequire(import.meta.url)
-    return (require('spiffe/package.json') as {version: string}).version
+    let dir = path.dirname(require.resolve('spiffe'))
+    while (!existsSync(path.join(dir, 'package.json')) || path.basename(dir) !== 'spiffe') {
+      const parent = path.dirname(dir)
+      if (parent === dir) return 'unknown'
+      dir = parent
+    }
+    return (JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) as {version: string}).version
   } catch {
     return 'unknown'
   }

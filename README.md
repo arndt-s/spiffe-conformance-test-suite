@@ -20,7 +20,7 @@ The suite needs Go 1.27 or later (it uses `crypto/mldsa` and ML-DSA support in
 `crypto/x509` and `crypto/tls`).
 
 ```bash
-go run ./cmd/suite run --cmd <harness binary> [--args a,b,c] [--tests XV,JV-2] [--parallel 4] [--output json] [--results-file results.json]
+go run ./cmd/suite run --cmd <harness binary> [--args a,b,c] [--tests XV,JV-2] [--parallel 4] [--output json] [--results-file results.json] [--sdk-name n --sdk-version v]
 ```
 
 - `--tests` selects test cases by catalogue ID, sub-result or group: `XV-8`
@@ -60,6 +60,39 @@ Harnesses in this repository:
 | [@jeengbe/spiffe](https://github.com/jeengbe/ts-packages) | TypeScript | `sdks/jeengbe-spiffe` |
 
 Each directory's README has its build and run commands.
+
+### Testing several versions of an SDK
+
+Every harness pins its SDK in its own manifest (`go.mod`, `pom.xml`,
+`requirements.txt`, `Cargo.toml`, `package.json`) and has a `build.sh` that
+builds it, either at that pinned version or at a version you name:
+
+```bash
+eval "$(sdks/go-spiffe/build.sh v2.6.0)"   # empty argument: the pinned version
+go run ./cmd/suite run --cmd "$cmd" --args "$args" --ready-timeout "$ready_timeout" --results-file go-spiffe-v2.6.0.json
+```
+
+`build.sh` writes build output to stderr and prints `cmd=`, `args=` and
+`ready_timeout=` lines for `suite run` on stdout. An override never changes the
+tracked manifests. The comment at the top of each script gives the version
+format, e.g. rust-spiffe takes `spiffe=0.17.0,spiffe-rustls=0.9.0`, because each
+spiffe-rustls release supports exactly one spiffe minor version.
+
+The report records which SDK and version it is about (`sdk` in the JSON),
+taken from the harness's `GET /v1/info` or from `--sdk-name`/`--sdk-version`.
+`suite summary` compares any number of results files side by side, ordered by
+SDK and version, and, per SDK, lists the test cases whose result differs between its versions:
+
+```bash
+go run ./cmd/suite summary go-spiffe-*.json
+```
+
+CI runs each harness at its pinned version and at the versions listed in the
+matrix of `.github/workflows/conformance-examples.yml`, and posts that summary
+for the whole matrix. Adding a version is one line there. When an older release
+lacks an API the harness uses, the harness should report the capability as
+unsupported so that the affected tests SKIP. A version that does not compile
+cannot be listed.
 
 ## Test cases
 
@@ -123,6 +156,8 @@ jobs:
 | `ready-timeout`  | no       | `10s`    | How long to wait for the harness to print `READY`.                                         |
 | `results-file`   | no       | `''`     | Also write the results as JSON to this path (defaults to a file in `$RUNNER_TEMP`).        |
 | `verbose`        | no       | `false`  | Enable verbose logging.                                                                    |
+| `sdk-name`       | no       | `''`     | SDK name for the report. Defaults to what the harness reports on `/v1/info`.               |
+| `sdk-version`    | no       | `''`     | SDK version for the report. Defaults to what the harness reports on `/v1/info`.            |
 | `suite-version`  | no       | `latest` | Suite version to install (git tag, branch, or `latest`).                                   |
 | `go-version`     | no       | `stable` | Go toolchain version used to install the suite.                                            |
 

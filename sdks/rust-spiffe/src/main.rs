@@ -34,7 +34,7 @@ use tokio::sync::{watch, OnceCell};
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 const SDK_NAME: &str = "rust-spiffe";
-const SDK_VERSION: &str = "spiffe 0.18.0, spiffe-rustls 0.10.0";
+const SDK_VERSION: &str = env!("HARNESS_SDK_VERSION");
 
 #[tokio::main]
 async fn main() {

@@ -36,6 +36,14 @@ inputs:
     description: Enable verbose logging.
     required: false
     default: 'false'
+  sdk-name:
+    description: SDK name for the report. Defaults to what the harness reports on /v1/info.
+    required: false
+    default: ''
+  sdk-version:
+    description: SDK version for the report. Defaults to what the harness reports on /v1/info.
+    required: false
+    default: ''
   suite-version:
     description: Version of the conformance suite to install (git ref, tag, or "latest").
     required: false
@@ -92,6 +100,8 @@ runs:
         INPUT_OUTPUT: ${{ inputs.output }}
         INPUT_RESULTS_FILE: ${{ inputs.results-file }}
         INPUT_VERBOSE: ${{ inputs.verbose }}
+        INPUT_SDK_NAME: ${{ inputs.sdk-name }}
+        INPUT_SDK_VERSION: ${{ inputs.sdk-version }}
       run: |
         set -uo pipefail
         results="${INPUT_RESULTS_FILE:-$RUNNER_TEMP/spiffe-conformance-results.json}"
@@ -101,6 +111,12 @@ runs:
         fi
         if [ -n "$INPUT_TESTS" ]; then
           flags+=( --tests "$INPUT_TESTS" )
+        fi
+        if [ -n "$INPUT_SDK_NAME" ]; then
+          flags+=( --sdk-name "$INPUT_SDK_NAME" )
+        fi
+        if [ -n "$INPUT_SDK_VERSION" ]; then
+          flags+=( --sdk-version "$INPUT_SDK_VERSION" )
         fi
         if [ "$INPUT_VERBOSE" = "true" ]; then
           flags+=( --verbose )
@@ -117,6 +133,7 @@ runs:
           {
             echo "### SPIFFE conformance results"
             echo
+            jq -r 'if .sdk then "SDK: **\([.sdk.name, .sdk.version] | map(select(. != null and . != "")) | join(" "))**\n" else empty end' "$results"
             echo "| Passed | Failed | Skipped | Errors |"
             echo "| --- | --- | --- | --- |"
             jq -r '"| \(.passed) | \(.failed) | \(.skipped) | \(.errors) |"' "$results"

@@ -10,6 +10,13 @@ import (
 // printText writes the human-readable report: one line per test case, then
 // counts by level and the conformance claim per feature.
 func printText(w io.Writer, report result.Report) {
+	if report.SDK != nil {
+		fmt.Fprintf(w, "SDK: %s", report.SDK.Label())
+		if report.SDK.Language != "" {
+			fmt.Fprintf(w, " (%s)", report.SDK.Language)
+		}
+		fmt.Fprint(w, "\n\n")
+	}
 	for _, r := range report.Results {
 		note := ""
 		if r.Delegated {

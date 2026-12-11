@@ -12,5 +12,6 @@ func NewRootCmd() *cobra.Command {
 a mock Workload API server and driving the SDK under test as a subprocess.`,
 	}
 	root.AddCommand(newRunCmd())
+	root.AddCommand(newSummaryCmd())
 	return root
 }

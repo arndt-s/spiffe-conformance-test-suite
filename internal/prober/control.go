@@ -64,6 +64,36 @@ func (c *Control) DialX509(address string) (*ControlResponse, error) {
 	return c.post("/v1/x509/dial", map[string]any{"address": address})
 }
 
+// Info is the body of a GET /v1/info response.
+type Info struct {
+	SDK        string `json:"sdk"`
+	SDKVersion string `json:"sdk_version"`
+	Language   string `json:"language"`
+}
+
+// Info calls the optional GET /v1/info. It returns nil, nil when the harness
+// does not implement the endpoint.
+func (c *Control) Info() (*Info, error) {
+	url := fmt.Sprintf("http://127.0.0.1:%d/v1/info", c.port)
+	resp, err := c.client.Get(url)
+	if err != nil {
+		return nil, fmt.Errorf("GET /v1/info: %w", err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read /v1/info response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, nil
+	}
+	var out Info
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("/v1/info: non-JSON body %q", truncate(raw))
+	}
+	return &out, nil
+}
+
 func (c *Control) post(path string, body any) (*ControlResponse, error) {
 	reqBody, err := json.Marshal(body)
 	if err != nil {
