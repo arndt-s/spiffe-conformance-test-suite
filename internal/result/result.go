@@ -96,8 +96,34 @@ type LevelCounts struct {
 	Errors  int `json:"errors"`
 }
 
+// SDK identifies the SDK under test. It is metadata only and never affects
+// results.
+type SDK struct {
+	Name     string `json:"name,omitempty"`
+	Version  string `json:"version,omitempty"`
+	Language string `json:"language,omitempty"`
+}
+
+// Label is "name@version" (or whichever part is known), used to tell reports
+// of different SDKs and versions apart.
+func (s *SDK) Label() string {
+	if s == nil || (s.Name == "" && s.Version == "") {
+		return "unknown"
+	}
+	switch {
+	case s.Name == "":
+		return s.Version
+	case s.Version == "":
+		return s.Name
+	}
+	return s.Name + "@" + s.Version
+}
+
 // Report aggregates results across the full run.
 type Report struct {
+	// SDK is the SDK under test, from the harness's /v1/info and the
+	// --sdk-name/--sdk-version flags.
+	SDK     *SDK                  `json:"sdk,omitempty"`
 	Results []Result              `json:"results"`
 	Passed  int                   `json:"passed"`
 	Failed  int                   `json:"failed"`

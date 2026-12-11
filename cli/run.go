@@ -23,6 +23,8 @@ type runFlags struct {
 	parallel    int
 	readyTO     time.Duration
 	verbose     bool
+	sdkName     string
+	sdkVersion  string
 }
 
 // ExitCodeNotExecuted is the exit status when one or more test cases could not
@@ -63,6 +65,8 @@ executed (ERROR); and 1 for invalid usage or internal errors.`,
 	cmd.Flags().DurationVar(&flags.readyTO, "ready-timeout", 10*time.Second, "How long to wait for the harness to print READY")
 	cmd.Flags().StringVar(&flags.output, "output", "text", "Output format for stdout: text or json")
 	cmd.Flags().StringVar(&flags.resultsFile, "results-file", "", "Also write the results as JSON to this file")
+	cmd.Flags().StringVar(&flags.sdkName, "sdk-name", "", "SDK name for the report; overrides the harness's /v1/info")
+	cmd.Flags().StringVar(&flags.sdkVersion, "sdk-version", "", "SDK version for the report; overrides the harness's /v1/info")
 	cmd.Flags().BoolVarP(&flags.verbose, "verbose", "v", false, "Enable verbose logging")
 	_ = cmd.MarkFlagRequired("cmd")
 
@@ -91,6 +95,7 @@ func runSuite(ctx context.Context, cmd *cobra.Command, flags runFlags) error {
 	}
 
 	var report result.Report
+	report.SDK = sdkInfo(ctx, cmd, cfg, flags)
 	for _, res := range suite.Run(ctx, cases, cfg) {
 		report.Add(res)
 	}
@@ -117,6 +122,32 @@ func runSuite(ctx context.Context, cmd *cobra.Command, flags runFlags) error {
 		}
 	}
 	return nil
+}
+
+// sdkInfo identifies the SDK under test: the harness's /v1/info, overridden
+// field by field by --sdk-name and --sdk-version. A harness that cannot be
+// queried only costs the report its SDK details, never the run.
+func sdkInfo(ctx context.Context, cmd *cobra.Command, cfg suite.RunnerConfig, flags runFlags) *result.SDK {
+	sdk := &result.SDK{}
+	if flags.sdkName == "" || flags.sdkVersion == "" {
+		info, err := suite.SDKInfo(ctx, cfg)
+		if err != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not read SDK info from the harness: %v\n", err)
+		}
+		if info != nil {
+			sdk = info
+		}
+	}
+	if flags.sdkName != "" {
+		sdk.Name = flags.sdkName
+	}
+	if flags.sdkVersion != "" {
+		sdk.Version = flags.sdkVersion
+	}
+	if *sdk == (result.SDK{}) {
+		return nil
+	}
+	return sdk
 }
 
 func printReport(report result.Report, format string) error {
